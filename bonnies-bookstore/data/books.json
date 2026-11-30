@@ -1,0 +1,11 @@
+[
+  {"id":"1984","title":"1984","author":"George Orwell","price":10.99,"category":"fiction","color":"#b8323a","ink":"#f4e9d8","description":"A chilling vision of a world under constant watch, where truth is rewritten daily. A must-read that feels more relevant with every decade."},
+  {"id":"little-women","title":"Little Women","author":"Louisa May Alcott","price":10.99,"category":"fiction","color":"#a4566b","ink":"#fbeee6","description":"Four sisters grow up, quarrel, dream and care for each other in Civil War-era New England."},
+  {"id":"crime-and-punishment","title":"Crime and Punishment","author":"Fyodor Dostoevsky","price":10.99,"category":"fiction","color":"#2b2622","ink":"#e8d3a8","description":"A poor student commits a crime and is slowly undone by his own conscience."},
+  {"id":"wuthering-heights","title":"Wuthering Heights","author":"Emily Brontë","price":10.99,"category":"fiction","color":"#4f6b52","ink":"#f1ecd6","description":"A stormy tale of obsession and revenge on the Yorkshire moors."},
+  {"id":"catch-22","title":"Catch-22","author":"Joseph Heller","price":10.99,"category":"fiction","color":"#27499a","ink":"#f6e27a","description":"A bombardier tries to survive a war run by rules that make no sense."},
+  {"id":"the-waste-land","title":"The Waste Land","author":"T. S. Eliot","price":10.99,"category":"other","color":"#1d1d1d","ink":"#f0f0f0","description":"The landmark modernist poem, in one slim volume."},
+  {"id":"sense-and-sensibility","title":"Sense and Sensibility","author":"Jane Austen","price":10.99,"category":"fiction","color":"#9fc7d9","ink":"#a2335a","description":"Two sisters, one practical and one passionate, navigate love and money."},
+  {"id":"the-female-eunuch","title":"The Female Eunuch","author":"Germaine Greer","price":10.99,"category":"non-fiction","color":"#c9a46a","ink":"#2a1a0c","description":"A provocative, widely debated look at women and society."},
+  {"id":"treasure-island","title":"Treasure Island","author":"Robert Louis Stevenson","price":10.99,"category":"fiction","color":"#6f8a3a","ink":"#f7e7b0","description":"Pirates, a map and a boy named Jim Hawkins. The original adventure story."}
+]

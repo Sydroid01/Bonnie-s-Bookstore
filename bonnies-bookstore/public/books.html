@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Books – Bonnie’s Bookstore</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body class="books" data-page="books">
+<header id="site-header"></header>
+<main><div class="wrap">
+  <section class="product" id="product" style="padding-top:16px" aria-live="polite"></section>
+  <section class="related">
+    <h2>Related products</h2>
+    <div class="filters" role="group" aria-label="Filter by category">
+      <button class="chip" data-cat="all" aria-pressed="true">All</button>
+      <button class="chip" data-cat="fiction" aria-pressed="false">Fiction</button>
+      <button class="chip" data-cat="non-fiction" aria-pressed="false">Non-Fiction</button>
+      <button class="chip" data-cat="other" aria-pressed="false">Other</button>
+    </div>
+    <div class="rel-grid" id="related"></div>
+  </section>
+</div></main>
+<footer><div class="wrap">© Bonnie’s Bookstore</div></footer>
+<script src="/js/app.js"></script>
+</body></html>
