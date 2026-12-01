@@ -6,7 +6,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { connect, col, URI, DB_NAME } = require('./db');
+const { connect, col, URI, DB_NAME, ABOUT_DEFAULT } = require('./db');
 
 const PORT = process.env.PORT || 3000;
 const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'admin@bonnies.local').toLowerCase();
@@ -28,6 +28,7 @@ const readBody = req => new Promise((resolve, reject) => {
 const hash = (pw, salt) => crypto.scryptSync(pw, salt, 32).toString('hex');
 const passwordFields = pw => { const salt = crypto.randomBytes(16).toString('hex'); return { salt, hash: hash(pw, salt) }; };
 const validEmail = e => typeof e === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+const restock = order => Promise.all(order.items.map(i => col('books').updateOne({ id: i.id }, { $inc: { stock: i.qty } })));
 const slug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'book';
 const rid = () => crypto.randomBytes(4).toString('hex');
 const publicUser = (u, email) => ({ name: u.name, email: email || u.email, role: u.role || 'customer' });
@@ -71,7 +72,9 @@ function cleanBook(b) {
   if (!author || author.length > 120) return { error: 'Author is required (max 120 characters).' };
   if (!Number.isFinite(price) || price <= 0 || price > 10000) return { error: 'Price must be a positive number.' };
   if (!CATS.includes(b.category)) return { error: 'Category must be fiction, non-fiction or other.' };
-  return { book: { title, author, price: +price.toFixed(2), category: b.category,
+  const stock = b.stock === undefined || b.stock === '' ? 0 : Number(b.stock);
+  if (!Number.isInteger(stock) || stock < 0 || stock > 100000) return { error: 'Stock must be a whole number of 0 or more.' };
+  return { book: { title, author, price: +price.toFixed(2), category: b.category, stock,
     color: hex.test(b.color) ? b.color : '#444444', ink: hex.test(b.ink) ? b.ink : '#ffffff',
     description: String(b.description || '').trim().slice(0, 1000) } };
 }
@@ -81,6 +84,10 @@ async function api(req, res, url) {
   const route = req.method + ' ' + url.pathname;
   const sess = await session(req), who = ownerOf(req, sess), isAdmin = sess?.user.role === 'admin';
   const adminOnly = () => { if (!isAdmin) { send(res, sess ? 403 : 401, { error: 'Admin access required.' }); return true; } };
+  const needLogin = () => {   // cart, wishlist and checkout are for logged-in customers only
+    if (!sess) { send(res, 401, { error: 'Please log in or create an account to use the cart and wishlist.' }); return true; }
+    if (isAdmin) { send(res, 403, { error: 'Admin accounts manage the shop and cannot use the cart or wishlist.' }); return true; }
+  };
   let m;
 
   // ----- books: Create / Read / Update / Delete -----
@@ -118,6 +125,24 @@ async function api(req, res, url) {
       await col('books').deleteOne({ id: m[1] });
       return send(res, 200, { ok: true });
     }
+  }
+
+  // ----- About page content: Read (public), Update (admin) -----
+  if (route === 'GET /api/about') {
+    const d = (await col('pages').findOne({ key: 'about' })) || ABOUT_DEFAULT;
+    return send(res, 200, { title: d.title, subtitle: d.subtitle, body: d.body, image: d.image });
+  }
+  if (route === 'PUT /api/about') {
+    if (adminOnly()) return;
+    const b = await readBody(req);
+    const title = String(b.title || '').trim(), subtitle = String(b.subtitle || '').trim(), body = String(b.body || '').trim(), image = String(b.image || '').trim();
+    if (!title || title.length > 120) return send(res, 400, { error: 'Heading is required (max 120 characters).' });
+    if (subtitle.length > 200) return send(res, 400, { error: 'Subheading is too long (max 200 characters).' });
+    if (body.length > 5000) return send(res, 400, { error: 'Text is too long (max 5000 characters).' });
+    if ((image && !/^(\/images\/[\w.\/-]+|https?:\/\/[^\s"'()\\]+)$/.test(image)) || image.length > 300)
+      return send(res, 400, { error: 'Photo must be a path like /images/bonnie.jpg or an https:// link.' });
+    await col('pages').updateOne({ key: 'about' }, { $set: { title, subtitle, body, image, updatedAt: new Date() } }, { upsert: true });
+    return send(res, 200, { title, subtitle, body, image });
   }
 
   // ----- contact messages: Create (public), Read / Update / Delete (admin) -----
@@ -183,22 +208,32 @@ async function api(req, res, url) {
 
   // ----- cart: Create (add), Read, Update (quantity), Delete (remove) -----
   if (route === 'GET /api/cart') {
+    if (!sess) return send(res, 200, { items: [], total: 0 });
     const lines = await getItems('carts', who), found = await expand(lines.map(l => l.id));
     const items = lines.map(l => ({ ...found.find(b => b.id === l.id), qty: l.qty })).filter(i => i.id);
     return send(res, 200, { items, total: +items.reduce((s, i) => s + i.price * i.qty, 0).toFixed(2) });
   }
   if (route === 'POST /api/cart') {
-    const { id } = await readBody(req);
-    if (!await col('books').findOne({ id })) return send(res, 404, { error: 'Book not found.' });
-    const list = await getItems('carts', who), line = list.find(i => i.id === id);
-    line ? line.qty++ : list.push({ id, qty: 1 });
+    if (needLogin()) return;
+    const body = await readBody(req), id = body.id, add = body.qty === undefined ? 1 : Number(body.qty);
+    if (!Number.isInteger(add) || add < 1 || add > 99) return send(res, 400, { error: 'Quantity must be a whole number between 1 and 99.' });
+    const book = await col('books').findOne({ id }, NOID);
+    if (!book) return send(res, 404, { error: 'Book not found.' });
+    const list = await getItems('carts', who), line = list.find(i => i.id === id), have = line?.qty || 0;
+    if (book.stock < 1) return send(res, 409, { error: `“${book.title}” is out of stock.` });
+    if (have + add > book.stock)
+      return send(res, 409, { error: have ? `Only ${book.stock} in stock, and you already have ${have} in your cart.` : `Only ${book.stock} in stock.` });
+    line ? line.qty += add : list.push({ id, qty: add });
     await setItems('carts', who, list);
-    return send(res, 200, { count: list.reduce((s, i) => s + i.qty, 0) });
+    return send(res, 200, { count: list.reduce((s, i) => s + i.qty, 0), added: add, inCart: have + add, stock: book.stock });
   }
   m = url.pathname.match(/^\/api\/cart\/([\w-]+)$/);
+  if (m && needLogin()) return;
   if (m && req.method === 'PATCH') {
     const qty = Math.floor(Number((await readBody(req)).qty));
     if (!Number.isFinite(qty) || qty < 0 || qty > 99) return send(res, 400, { error: 'Quantity must be between 0 and 99.' });
+    const book = await col('books').findOne({ id: m[1] }, NOID);
+    if (qty > (book?.stock ?? 0)) return send(res, 409, { error: `Only ${book?.stock ?? 0} in stock.` });
     let list = await getItems('carts', who);
     if (!list.some(i => i.id === m[1])) return send(res, 404, { error: 'That book is not in your cart.' });
     list = qty === 0 ? list.filter(i => i.id !== m[1]) : list.map(i => i.id === m[1] ? { ...i, qty } : i);
@@ -209,9 +244,20 @@ async function api(req, res, url) {
 
   // ----- orders: Create (checkout), Read, Update status (admin), Delete / cancel -----
   if (route === 'POST /api/checkout') {
+    if (needLogin()) return;
     const lines = await getItems('carts', who), found = await expand(lines.map(l => l.id));
     const items = lines.map(l => { const b = found.find(x => x.id === l.id); return b && { id: b.id, title: b.title, price: b.price, qty: l.qty }; }).filter(Boolean);
     if (!items.length) return send(res, 400, { error: 'Your cart is empty.' });
+    const taken = [];   // take stock first; undo if any line can't be filled
+    for (const it of items) {
+      const r = await col('books').updateOne({ id: it.id, stock: { $gte: it.qty } }, { $inc: { stock: -it.qty } });
+      if (!r.matchedCount) {
+        for (const t of taken) await col('books').updateOne({ id: t.id }, { $inc: { stock: t.qty } });
+        const left = (await col('books').findOne({ id: it.id }, NOID))?.stock ?? 0;
+        return send(res, 409, { error: `Sorry, only ${left} of “${it.title}” left in stock. Please update your cart.` });
+      }
+      taken.push(it);
+    }
     const order = { id: rid(), owner: who, email: sess?.email || null, items,
       total: +items.reduce((s, i) => s + i.price * i.qty, 0).toFixed(2), status: 'placed', at: new Date().toISOString() };
     await col('orders').insertOne(order);
@@ -230,17 +276,20 @@ async function api(req, res, url) {
       if (adminOnly()) return;
       const { status } = await readBody(req);
       if (!STATUSES.includes(status)) return send(res, 400, { error: 'Unknown status.' });
+      if (order.status === 'cancelled') return send(res, 400, { error: 'Cancelled orders cannot be reopened.' });
       await col('orders').updateOne({ id: m[1] }, { $set: { status } });
+      if (status === 'cancelled') await restock(order);
     } else if (isAdmin) await col('orders').deleteOne({ id: m[1] });                     // admin: remove the record
     else if (order.owner !== who) return send(res, 403, { error: 'Not your order.' });
     else if (order.status !== 'placed') return send(res, 400, { error: 'Only orders that have not shipped can be cancelled.' });
-    else await col('orders').updateOne({ id: m[1] }, { $set: { status: 'cancelled' } }); // customer: cancel
+    else { await col('orders').updateOne({ id: m[1] }, { $set: { status: 'cancelled' } }); await restock(order); } // customer: cancel, copies go back on the shelf
     return send(res, 200, { ok: true });
   }
 
   // ----- wishlist -----
-  if (route === 'GET /api/wishlist') return send(res, 200, { items: await expand(await getItems('wishlists', who)) });
+  if (route === 'GET /api/wishlist') return send(res, 200, { items: sess ? await expand(await getItems('wishlists', who)) : [] });
   if (route === 'POST /api/wishlist') {  // toggles
+    if (needLogin()) return;
     const { id } = await readBody(req);
     if (!await col('books').findOne({ id })) return send(res, 404, { error: 'Book not found.' });
     let list = await getItems('wishlists', who);
@@ -250,6 +299,7 @@ async function api(req, res, url) {
     return send(res, 200, { saved });
   }
   if (route === 'GET /api/counts') {
+    if (!sess) return send(res, 200, { cart: 0, wishlist: 0 });
     const [cart, wish] = [await getItems('carts', who), await getItems('wishlists', who)];
     return send(res, 200, { cart: cart.reduce((s, i) => s + i.qty, 0), wishlist: wish.length });
   }
@@ -276,6 +326,9 @@ function serveStatic(req, res, url) {
   http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     try {
+      // The Bookshop and Books pages now live on the one-scroll home page.
+      if (url.pathname === '/bookshop.html') { res.writeHead(302, { Location: '/#bookshop' }); return res.end(); }
+      if (url.pathname === '/books.html') { res.writeHead(302, { Location: '/' + url.search + '#books' }); return res.end(); }
       if (url.pathname.startsWith('/api/')) await api(req, res, url);
       else serveStatic(req, res, url);
     } catch (e) {

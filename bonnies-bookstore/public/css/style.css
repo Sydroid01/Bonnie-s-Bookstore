@@ -4,7 +4,7 @@
   --font:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
 }
 *{box-sizing:border-box}
-html{scroll-behavior:smooth}
+html{scroll-behavior:smooth;scroll-padding-top:90px}
 body{margin:0;font-family:var(--font);color:var(--ink);background:var(--tan);line-height:1.5}
 img{max-width:100%;display:block}
 a{color:inherit;text-decoration:none}
@@ -13,7 +13,7 @@ h1,h2,h3{margin:0;line-height:1.1;letter-spacing:-.02em}
 .wrap{max-width:1080px;margin:0 auto;padding:0 32px}
 
 /* header */
-.site-header{background:#fff;border-bottom:1px solid #0000000d}
+.site-header{background:#fff;border-bottom:1px solid #0000000d;position:sticky;top:0;z-index:30}
 .site-header .wrap{display:flex;align-items:center;justify-content:space-between;height:80px;gap:24px}
 .brand{font-size:15px;font-weight:500}
 .nav{display:flex;align-items:center;gap:26px;font-size:15px}
@@ -49,9 +49,9 @@ h1,h2,h3{margin:0;line-height:1.1;letter-spacing:-.02em}
 .cat-fiction{background-image:url(/images/fiction.jpg)}
 .cat-nonfiction{background-image:url(/images/nonfiction.jpg)}
 .cat-other{background-image:url(/images/other.jpg)}
-.cta-split{display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:end;padding:56px 0 0}
+.cta-split{display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:center;padding:56px 32px 80px}
 .cta-split h2{font-size:clamp(28px,4vw,38px);font-weight:600;margin-bottom:16px}
-.cta-split .photo{height:350px;border-radius:0;background-image:url(/images/reader.jpg);background-position:top}
+.cta-split .photo{aspect-ratio:4/3;border-radius:12px;background-image:url(/images/reader.jpg);background-position:center}
 
 /* bookshop landing */
 .hero-shop{position:relative;min-height:540px;display:grid;place-items:center;text-align:center;color:#fff;
@@ -147,7 +147,7 @@ footer{padding:28px 0;font-size:13px;color:#4a3f2c}
   .split.flip .text{order:0}
   .feat-grid .big{grid-row:auto}
   .rel-grid{grid-template-columns:1fr 1fr}
-  .cta-split .photo{height:260px}
+  .cta-split{padding:40px 20px 56px}
 }
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 
@@ -174,3 +174,64 @@ td small,.msg small{color:var(--muted);display:block}
 .pill.shipped{background:#cfe3ff}.pill.delivered{background:#cdeccd}.pill.cancelled{background:#f4c9c9}
 td select{border:1px solid #0002;border-radius:6px;padding:5px;font:13px var(--font)}
 @media (max-width:760px){.admin-cols{grid-template-columns:1fr}}
+
+/* stock + quantity input + add-to-cart popup */
+.stock{margin:0 0 14px;font-size:14px;color:#2a6a2a}
+td.stock{margin:0;font-weight:600}
+.stock.low{color:#a65b00}.stock.out{color:#b11}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.qty-input,.qty.big input{width:56px;text-align:center;border:1px solid #0003;border-radius:6px;padding:4px;font:14px var(--font);background:#fff}
+.qty.big{gap:6px}.qty.big input{width:84px;height:40px;font-size:16px}
+.qty.big button{width:40px;height:40px;font-size:18px}
+.add-row{display:flex;gap:14px;align-items:center;margin-bottom:18px}
+.add-row .stock{margin:6px 0 0;font-size:13px}
+.add-row small.muted{display:block;color:var(--muted);font-size:13px}
+.cover.mini{width:60px;aspect-ratio:2/3;padding:6px;flex:none;border-radius:4px}
+.cover.mini b{font-size:10px}.cover.mini small{display:none}
+
+/* dashboards */
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-bottom:20px}
+.stat{background:#fff;border-radius:10px;padding:18px}
+.stat b{display:block;font-size:30px;line-height:1;margin-bottom:6px}
+.stat span{font-size:13px;color:var(--muted)}
+.dash-cols{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+@media (max-width:760px){.dash-cols{grid-template-columns:1fr}}
+
+/* one-scroll page */
+#home{background:var(--tan)}
+.books-section{background:var(--parchment);padding:48px 0 0}
+body[data-page="home"] footer{background:var(--parchment);color:var(--muted)}
+/* order cards */
+.order{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:14px}
+.order-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.order-head b{font-size:16px}
+.status-badge{padding:6px 16px;border-radius:99px;font-weight:700;font-size:14px;background:#e8e8e8}
+.status-badge.placed{background:#ffe9b3;color:#6b4a00}
+.status-badge.shipped{background:#cfe3ff;color:#0b3d8a}
+.status-badge.delivered{background:#cdeccd;color:#14501b}
+.status-badge.cancelled{background:#f4c9c9;color:#7a1414}
+.order-msg{margin:10px 0 14px;font-size:15px}
+.track{list-style:none;display:flex;margin:0 0 14px;padding:0}
+.track li{flex:1;position:relative;text-align:center;font-size:12px;color:var(--muted);padding-top:24px}
+.track li span{position:absolute;top:0;left:50%;width:16px;height:16px;margin-left:-8px;border-radius:50%;background:#d8d8d8;z-index:1}
+.track li::before{content:"";position:absolute;top:7px;left:-50%;width:100%;height:3px;background:#d8d8d8}
+.track li:first-child::before{display:none}
+.track li.done,.track li.now{color:#000;font-weight:600}
+.track li.done span,.track li.now span,.track li.done::before,.track li.now::before{background:#14501b}
+.track li.now span{box-shadow:0 0 0 4px #14501b33}
+.order small{color:var(--muted)}
+.order ul{margin:8px 0 12px;padding-left:18px;font-size:14px}
+
+/* account dropdown */
+.acct-menu{position:relative}
+#acct-btn::after{content:"";display:inline-block;width:6px;height:6px;margin-left:8px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);position:relative;top:-2px}
+.menu{position:absolute;right:0;top:calc(100% + 8px);min-width:190px;background:#fff;color:#000;border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 30px #0003;padding:6px;z-index:40}
+.menu[hidden]{display:none}
+.menu button{display:flex;justify-content:space-between;align-items:center;width:100%;text-align:left;padding:9px 12px;background:none;border:0;border-radius:6px;cursor:pointer;font:inherit;color:inherit}
+.menu button:hover,.menu button:focus-visible{background:#f2ede2}
+.menu .badge{margin-left:10px}
+/* clickable overview cards */
+button.stat{border:0;text-align:left;cursor:pointer;font:inherit;color:inherit;transition:box-shadow .15s,transform .15s}
+button.stat:hover,button.stat:focus-visible{box-shadow:0 6px 18px #0002;transform:translateY(-2px)}
+.rowbtn{width:100%;background:none;border:0;border-bottom:1px solid var(--line);text-align:left;cursor:pointer;font:inherit;color:inherit}
+.rowbtn:hover,.rowbtn:focus-visible{background:#f7f3ea}

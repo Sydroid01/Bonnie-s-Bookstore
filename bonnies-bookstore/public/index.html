@@ -9,26 +9,63 @@
 <body data-page="home">
 <header id="site-header"></header>
 <main>
+<section id="home">
   <section class="hero-home"><div class="wrap">
     <h1>Where your knowledge starts</h1>
     <p>Bonnie’s Bookstore is a home full of quality and authentic books.</p>
-    <a class="btn lg" href="/books.html">Browse Books</a>
+    <a class="btn lg" href="/#books">Browse Books</a>
     <div class="photo hero-photo" role="img" aria-label="A folded book sculpture in a cosy bookshop"></div>
   </div></section>
 
   <section class="gateway"><div class="wrap">
     <h2>Books are the gateway for creativity and knowledge…</h2>
     <div class="cats">
-      <a class="cat" href="/books.html"><div class="photo cat-fiction" role="img" aria-label="Fiction covers"></div><h3>Fiction</h3><p>From the classics to the modern stories.</p></a>
-      <a class="cat" href="/books.html"><div class="photo cat-nonfiction" role="img" aria-label="Non-fiction covers"></div><h3>Non-Fiction</h3><p>Books full of facts, stories from the real-world.</p></a>
-      <a class="cat" href="/books.html"><div class="photo cat-other" role="img" aria-label="Comics and other genres"></div><h3>Other Types</h3><p>Books of all types of genre and theme are included also.</p></a>
+      <a class="cat" href="/#books"><div class="photo cat-fiction" role="img" aria-label="Fiction covers"></div><h3>Fiction</h3><p>From the classics to the modern stories.</p></a>
+      <a class="cat" href="/#books"><div class="photo cat-nonfiction" role="img" aria-label="Non-fiction covers"></div><h3>Non-Fiction</h3><p>Books full of facts, stories from the real-world.</p></a>
+      <a class="cat" href="/#books"><div class="photo cat-other" role="img" aria-label="Comics and other genres"></div><h3>Other Types</h3><p>Books of all types of genre and theme are included also.</p></a>
     </div>
   </div></section>
 
   <section><div class="wrap cta-split">
-    <div><h2>Which book to buy?<br>Check the Catalog Now!</h2><a class="btn" href="/books.html">Browse Now!</a></div>
-    <div class="photo" style="background-image:url(/images/reader.jpg);height:350px;border-radius:0" role="img" aria-label="A reader smiling with an open book"></div>
+    <div><h2>Which book to buy?<br>Check the Catalog Now!</h2><a class="btn" href="/#books">Browse Now!</a></div>
+    <div class="photo" role="img" aria-label="A reader smiling with an open book"></div>
   </div></section>
+</section>
+<section id="bookshop">
+  <section class="hero-shop"><div class="wrap">
+    <h1>Bonnie’s Bookshop</h1><p>Where your knowledge starts…</p>
+    <a class="btn lg" href="/#books">Shop Now</a>
+  </div></section>
+
+  <section class="band"><div class="wrap split">
+    <div class="text"><h2>Classics, collected</h2><p>Penguin paperbacks, poetry and war prose, shelved by people who have read them.</p>
+      <div class="btns"><a class="btn lg" href="/#books">Browse</a><a class="btn lg secondary" href="/about.html">Meet Bonnie</a></div></div>
+    <div class="photo spines-1" role="img" aria-label="A row of paperback spines"></div>
+  </div></section>
+
+  <section class="band" style="padding-top:0"><div class="wrap split flip">
+    <div class="text"><h2>Beautiful editions</h2><p>Clothbound covers worth keeping on the shelf, from The Odyssey to Little Women.</p>
+      <div class="btns"><a class="btn" href="/#books">Shop editions</a><a class="btn secondary" href="/#featured">See featured</a></div></div>
+    <div class="photo spines-2" role="img" aria-label="Clothbound classics side by side"></div>
+  </div></section>
+
+  <section class="featured" id="featured"><div class="wrap">
+    <h2>Featured Books</h2><div class="feat-grid" id="feat"></div>
+  </div></section>
+</section>
+<section id="books" class="books-section"><div class="wrap">
+  <section class="product" id="product" style="padding-top:16px" aria-live="polite"></section>
+  <section class="related">
+    <h2>Related products</h2>
+    <div class="filters" role="group" aria-label="Filter by category">
+      <button class="chip" data-cat="all" aria-pressed="true">All</button>
+      <button class="chip" data-cat="fiction" aria-pressed="false">Fiction</button>
+      <button class="chip" data-cat="non-fiction" aria-pressed="false">Non-Fiction</button>
+      <button class="chip" data-cat="other" aria-pressed="false">Other</button>
+    </div>
+    <div class="rel-grid" id="related"></div>
+  </section>
+</div></section>
 </main>
 <footer><div class="wrap">© Bonnie’s Bookstore</div></footer>
 <script src="/js/app.js"></script>

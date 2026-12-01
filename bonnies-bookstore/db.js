@@ -6,6 +6,13 @@ const path = require('path');
 const URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017';
 const DB_NAME = process.env.DB_NAME || 'bonnies_bookstore';
 
+const ABOUT_DEFAULT = {
+  title: 'About Bonnie',
+  subtitle: 'The reader behind the shelves.',
+  body: 'Book reader since childhood, reading books has impacted throughout my life. Ever since college, I’ve been collecting books. Saving money, just to buy a book I’m interested in.\n\nAfter graduating, I started a bookstore to share the books that helped me grow.',
+  image: '/images/bonnie.jpg'
+};
+
 let client, db;
 const col = name => db.collection(name);
 
@@ -29,6 +36,7 @@ async function connect() {
   await col('messages').createIndex({ id: 1 }, { unique: true });
   await col('orders').createIndex({ id: 1 }, { unique: true });
   await col('orders').createIndex({ owner: 1 });
+  await col('pages').createIndex({ key: 1 }, { unique: true });
 
   // Seed the starter catalogue the first time (only when the books collection is empty).
   if (await col('books').countDocuments() === 0) {
@@ -36,8 +44,13 @@ async function connect() {
     await col('books').insertMany(seed.map(b => ({ ...b, createdAt: new Date() })));
     console.log(`Seeded ${seed.length} books into ${DB_NAME}.books`);
   }
+  // Editable page content (About page) - seeded once so it shows up in Compass.
+  if (!await col('pages').findOne({ key: 'about' })) await col('pages').insertOne({ key: 'about', ...ABOUT_DEFAULT, updatedAt: new Date() });
+
+  // Books saved before stock existed get a default of 10 copies.
+  await col('books').updateMany({ stock: { $exists: false } }, { $set: { stock: 10 } });
   return db;
 }
 
 const close = () => client?.close();
-module.exports = { connect, col, close, URI, DB_NAME };
+module.exports = { connect, col, close, URI, DB_NAME, ABOUT_DEFAULT };
