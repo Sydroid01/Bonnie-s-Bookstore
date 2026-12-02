@@ -23,6 +23,8 @@ Books you add on the Admin page, orders, contact messages and new accounts appea
 | `MONGODB_URI` | `mongodb://127.0.0.1:27017` |
 | `DB_NAME` | `bonnies_bookstore` |
 | `PORT` | `3000` |
+| `SITE_URL` | `http://localhost:3000` (used in password-reset links - set to your real address) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | not set: reset links are printed in the server console instead of emailed |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | `admin@bonnies.local` / `bonnie123` (change before deploying) |
 
 ## Pages
@@ -46,7 +48,15 @@ Books you add on the Admin page, orders, contact messages and new accounts appea
 **Stock:** every book has a `stock` count (editable in Admin). Adding to the cart is limited to the copies in stock, checkout takes the copies off the shelf (and refuses if someone else bought them first), and cancelling an order puts them back. `POST /api/cart` accepts `{ id, qty }`. Books created before stock existed are given 10 copies on startup.
 
 Guests are tracked by an anonymous client id; logged-in users by token.
-`data/books.json` is only the starter catalogue used for seeding. **Guests** can browse everything. The log in / register prompt only appears when they use Add to cart, Add to wishlist or Account.
+`data/books.json` is only the starter catalogue used for seeding. **Forgot password:** the login form has a "Forgot password?" link (customers and the admin use the same flow). The server stores only a hash of a single-use reset token (valid 30 minutes, newest link wins), emails `SITE_URL/reset-password.html?token=...`, never reveals whether an email has an account, rate-limits requests, and logs the account out everywhere after a reset. Without SMTP settings the link is printed in the server console. Set `ADMIN_EMAIL` to a real inbox so the admin can receive reset emails.
+
+**Wrong-password limit:** 5 wrong passwords in 15 minutes lock that email for 15 minutes (the login form shows the attempts left, then a countdown). It applies to unknown emails too, so it never reveals which accounts exist, and it also covers the current-password checks when changing a password or deleting an account. Counters live in the `attempts` collection. A successful login or a password reset clears them.
+
+**Settings file:** copy `.env.example` to `.env` to set the options above without typing environment variables (works on Windows too).
+
+**Show the reset page on the website (test mode):** with no email set up, put `SHOW_RESET_LINK=true` in `.env`. After someone enters an email in "Forgot password?", the page shows an "Open the reset page" button right away. It only works for requests coming from the same computer (localhost), but it lets anyone who can reach the form take over any account, so never enable it on a public website; use real email (SMTP settings) there.
+
+**Guests** can browse everything. The log in / register prompt only appears when they use Add to cart, Add to wishlist or Account.
 
 **Messages:** contact-form messages from the About page appear in the dashboard's Messages tab (read / unread / delete) and are stored in the `messages` collection.
 

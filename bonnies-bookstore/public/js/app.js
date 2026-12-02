@@ -14,7 +14,7 @@ async function api(path, opts = {}) {
   if (store.user) headers.Authorization = 'Bearer ' + store.user.token;
   const res = await fetch('/api' + path, { ...opts, headers, body: opts.body ? JSON.stringify(opts.body) : undefined });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong.'), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong.'), { status: res.status, retryAfter: data.retryAfter });
   return data;
 }
 function toast(msg) {
@@ -35,15 +35,23 @@ function renderHeader() {
   host.innerHTML = `<div class="wrap">
     <a class="brand" href="/#home">Bonnie’s Bookstore</a>
     <nav class="nav" aria-label="Main">
-      ${link('/#home', 'Home', 'home')}${link('/#bookshop', 'Bookshop', 'bookshop')}${link('/#books', 'Books', 'books')}${link('/about.html', 'About', 'about')}${admin ? link('/admin.html', 'Dashboard', 'admin') : ''}
+      <div class="nav-links" id="nav-links">${link('/#home', 'Home', 'home')}${link('/#bookshop', 'Bookshop', 'bookshop')}${link('/#books', 'Books', 'books')}${link('/about.html', 'About', 'about')}${admin ? link('/admin.html', 'Dashboard', 'admin') : ''}</div>
       ${admin ? '' : '<button class="link" id="open-cart">Cart<span class="badge" id="cart-n"></span></button>'}
-      ${user ? `<div class="acct-menu"><button class="link" id="acct-btn" aria-haspopup="menu" aria-expanded="false">Account</button>
+      <div class="nav-account">${user ? `<div class="acct-menu"><button class="link" id="acct-btn" aria-haspopup="menu" aria-expanded="false">Account</button>
         <div class="menu" id="acct-list" role="menu" hidden>
           <button role="menuitem" id="m-prof">Profile</button>
           ${shopper ? '<button role="menuitem" id="m-orders">Orders<span class="badge" id="ord-n" title="Orders in progress"></span></button><button role="menuitem" id="m-wish">Wishlist<span class="badge" id="wish-n"></span></button>' : ''}
           <button role="menuitem" id="logout">Log out</button></div></div>`
-        : '<button class="btn sm" id="open-auth">Account</button>'}
+        : '<button class="btn sm" id="open-auth">Account</button>'}</div>
+      <button class="menu-toggle" id="nav-toggle" aria-label="Menu" aria-expanded="false" aria-controls="nav-links"><span></span></button>
     </nav></div>`;
+  const tg = $('#nav-toggle');
+  const closeNav = () => { host.classList.remove('nav-open'); tg?.setAttribute('aria-expanded', 'false'); };
+  if (tg) {
+    tg.onclick = () => { const open = host.classList.toggle('nav-open'); tg.setAttribute('aria-expanded', String(open)); };
+    $('#nav-links').onclick = e => { if (e.target.closest('a')) closeNav(); };
+    host.querySelectorAll('.nav-account button').forEach(b => b.addEventListener('click', () => { if (b.id !== 'acct-btn') closeNav(); }));
+  }
   const oc = $('#open-cart');
   if (oc) oc.onclick = () => openCart();   // guests may look at the cart; it just shows as empty
   const btn = $('#acct-btn'), list = $('#acct-list');
@@ -153,6 +161,55 @@ function showWelcome(mode) {
   $('#wl-ok', d).focus();
 }
 
+// Shows a login/register error; when the account is temporarily locked it disables the button and counts down.
+function showAuthError(d, err) {
+  const st = $('#a-status', d), form = $('#auth-form', d), btn = $('button[type=submit]', form);
+  if (!(err.status === 429 && err.retryAfter)) { st.textContent = err.message; return; }
+  let left = Math.ceil(err.retryAfter);
+  btn.disabled = true;
+  const tick = () => {
+    if (!form.isConnected) return;                       // dialog closed or the form was switched
+    if (left <= 0) { btn.disabled = false; st.textContent = ''; return; }
+    st.textContent = `Too many incorrect attempts. Try again in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}, or use "Forgot password?" to reset it.`;
+    left--; setTimeout(tick, 1000);
+  };
+  tick();
+}
+
+// "Forgot password?" - asks for the email; the server emails a single-use link to /reset-password.html.
+function openForgot(prefill) {
+  const d = dialog('');
+  const box = () => d.querySelector('.dlg');
+  const draw = () => {
+    box().innerHTML = `<button class="close" aria-label="Close" onclick="this.closest('dialog').close()">×</button>
+      <h2>Forgot your password?</h2>
+      <p>Enter the email for your account and we will send you a link to choose a new password.</p>
+      <form id="fp-form" novalidate>
+        <div class="field"><label for="fp-email">Email</label><input id="fp-email" type="email" autocomplete="email" value="${esc(prefill || '')}" required></div>
+        <button class="btn block" type="submit">Send reset link</button>
+        <p class="status err" id="fp-status" role="alert"></p>
+      </form>
+      <p style="font-size:14px"><button id="fp-back" style="background:none;border:0;text-decoration:underline;cursor:pointer;font:inherit;padding:0">Back to login</button></p>`;
+    $('#fp-back', d).onclick = openAuth;
+    $('#fp-email', d).focus();
+    $('#fp-form', d).onsubmit = async e => {
+      e.preventDefault();
+      const email = $('#fp-email', d).value.trim(), st = $('#fp-status', d);
+      try { const r = await api('/forgot-password', { method: 'POST', body: { email } }); sent(email, r); }
+      catch (err) { st.textContent = err.message; }
+    };
+  };
+  const sent = (email, r) => {
+    box().innerHTML = `<h2>Check your email</h2>
+      <p>If an account exists for <b>${esc(email)}</b>, we have sent a link to reset its password. The link works for 30 minutes.</p>
+      ${r.demoToken ? '<p class="muted">Test mode: emails are turned off here, so use the button below to continue.</p><button class="btn block" id="fp-demo">Open the reset page</button>' : ''}
+      <button class="btn secondary block" id="fp-close" style="margin-top:8px">Close</button>`;
+    $('#fp-close', d).onclick = () => d.close();
+    $('#fp-demo', d)?.addEventListener('click', () => goTo('/reset-password.html?token=' + r.demoToken));
+  };
+  draw();
+}
+
 function openAuth() {
   let mode = 'login';
   const d = dialog('');
@@ -163,12 +220,14 @@ function openAuth() {
         ${mode === 'register' ? '<div class="field"><label for="a-name">Name</label><input id="a-name" autocomplete="name"></div>' : ''}
         <div class="field"><label for="a-email">Email</label><input id="a-email" type="email" autocomplete="email" required></div>
         <div class="field"><label for="a-pw">Password</label><input id="a-pw" type="password" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}" required></div>
+        ${mode === 'login' ? '<p style="margin:-6px 0 14px;font-size:14px"><button type="button" id="forgot" style="background:none;border:0;text-decoration:underline;cursor:pointer;font:inherit;padding:0">Forgot password?</button></p>' : ''}
         <button class="btn block" type="submit">${mode === 'login' ? 'Log in' : 'Create account'}</button>
         <p class="status err" id="a-status" role="alert"></p>
       </form>
       <p style="font-size:14px">${mode === 'login' ? 'New here?' : 'Already have an account?'}
         <button class="link" id="swap" style="background:none;border:0;text-decoration:underline;cursor:pointer;font:inherit">${mode === 'login' ? 'Create an account' : 'Log in'}</button></p>`;
     $('#swap', d).onclick = () => { mode = mode === 'login' ? 'register' : 'login'; draw(); };
+    $('#forgot', d)?.addEventListener('click', () => openForgot($('#a-email', d).value.trim()));
     $('#auth-form', d).onsubmit = async e => {
       e.preventDefault();
       try {
@@ -176,7 +235,7 @@ function openAuth() {
         if (mode === 'register') body.name = $('#a-name', d).value.trim();
         store.user = await api('/' + mode, { method: 'POST', body });
         showWelcome(mode);
-      } catch (err) { $('#a-status', d).textContent = err.message; }
+      } catch (err) { showAuthError(d, err); }
     };
   };
   draw();
@@ -362,6 +421,31 @@ const pages = {
     draw();
   },
 
+  reset() {
+    const token = new URLSearchParams(location.search).get('token') || window.__resetToken || '';
+    try { if (location.search) history.replaceState(null, '', location.pathname); } catch {}   // keep the token out of the address bar / history
+    const form = $('#reset-form'), st = $('#rs-status'), sub = $('#rs-sub'), login = $('#rs-login');
+    login.hidden = true; form.hidden = false; st.textContent = ''; $('#rs-pw').value = $('#rs-pw2').value = '';
+    sub.textContent = 'Choose a new password for your account.';
+    login.onclick = openAuth;
+    if (!token) {
+      form.hidden = true;
+      sub.innerHTML = 'This reset link is incomplete or has expired. <button id="rs-again" style="background:none;border:0;text-decoration:underline;cursor:pointer;font:inherit;padding:0">Request a new one</button>';
+      $('#rs-again').onclick = () => openForgot(); return;
+    }
+    form.onsubmit = async e => {
+      e.preventDefault(); st.className = 'status';
+      const pw = $('#rs-pw').value;
+      if (pw.length < 6) { st.className = 'status err'; st.textContent = 'Password must be at least 6 characters.'; return; }
+      if (pw !== $('#rs-pw2').value) { st.className = 'status err'; st.textContent = 'The two passwords do not match.'; return; }
+      try {
+        await api('/reset-password', { method: 'POST', body: { token, password: pw } });
+        form.hidden = true; login.hidden = false; window.__resetToken = '';
+        sub.textContent = 'Your password has been updated. You can now log in with the new password.';
+      } catch (err) { st.className = 'status err'; st.textContent = err.message; }
+    };
+  },
+
   async about() {
     api('/about').then(a => {
       $('#ab-title').textContent = a.title;
@@ -400,7 +484,7 @@ async function adminBooks(el, editing = null, low = false) {
   const shown = low ? list.filter(x => x.stock <= 5) : list;
   const b = editing || { title: '', author: '', price: '10.99', stock: 10, category: 'fiction', color: '#444444', ink: '#ffffff', description: '' };
   el.innerHTML = `<div class="admin-cols"><div>${low ? '<p class="panel" style="padding:10px 14px">Showing low or out of stock books. <button class="link" id="show-all" style="background:none;border:0;text-decoration:underline;cursor:pointer;font:inherit">Show all</button></p>' : ''}<div class="table-wrap"><table><thead><tr><th>Title</th><th>Category</th><th>Price</th><th>Stock</th><th></th></tr></thead><tbody>
-    ${shown.map(x => `<tr><td><b>${esc(x.title)}</b><br><small>${esc(x.author)}</small></td><td>${esc(x.category)}</td><td>${money(x.price)}</td><td class="${x.stock < 1 ? 'stock out' : x.stock <= 5 ? 'stock low' : ''}">${x.stock}</td>
+    ${shown.map(x => `<tr><td data-label="Title"><b>${esc(x.title)}</b><br><small>${esc(x.author)}</small></td><td data-label="Category">${esc(x.category)}</td><td data-label="Price">${money(x.price)}</td><td data-label="Stock" class="${x.stock < 1 ? 'stock out' : x.stock <= 5 ? 'stock low' : ''}">${x.stock}</td>
       <td class="acts"><button class="btn sm secondary" data-edit="${x.id}">Edit</button> <button class="btn sm secondary" data-del="${x.id}">Delete</button></td></tr>`).join('')}
     </tbody></table></div></div>
     <form id="book-form" class="panel" novalidate><h2>${editing ? 'Edit book' : 'Add a book'}</h2>
@@ -460,9 +544,9 @@ async function adminAbout(el) {
 async function adminOrders(el) {
   const orders = await api('/orders?all=1');
   el.innerHTML = !orders.length ? '<p class="empty">No orders yet.</p>' : `<div class="table-wrap"><table><thead><tr><th>Order</th><th>Items</th><th>Total</th><th>Status</th><th></th></tr></thead><tbody>
-    ${orders.map(o => `<tr><td>#${esc(o.id)}<br><small>${new Date(o.at).toLocaleDateString()}<br>${esc(o.email || 'guest')}</small></td>
-      <td>${o.items.map(i => `${esc(i.title)} × ${i.qty}`).join('<br>')}</td><td>${money(o.total)}</td>
-      <td><select data-st="${o.id}" aria-label="Order status">${['placed', 'shipped', 'delivered', 'cancelled'].map(s => `<option ${s === o.status ? 'selected' : ''}>${s}</option>`).join('')}</select></td>
+    ${orders.map(o => `<tr><td data-label="Order">#${esc(o.id)}<br><small>${new Date(o.at).toLocaleDateString()}<br>${esc(o.email || 'guest')}</small></td>
+      <td data-label="Items">${o.items.map(i => `${esc(i.title)} × ${i.qty}`).join('<br>')}</td><td data-label="Total">${money(o.total)}</td>
+      <td data-label="Status"><select data-st="${o.id}" aria-label="Order status">${['placed', 'shipped', 'delivered', 'cancelled'].map(s => `<option ${s === o.status ? 'selected' : ''}>${s}</option>`).join('')}</select></td>
       <td class="acts"><button class="btn sm secondary" data-del="${o.id}">Delete</button></td></tr>`).join('')}</tbody></table></div>`;
   el.querySelectorAll('[data-st]').forEach(s => s.onchange = async () => { await api('/orders/' + s.dataset.st, { method: 'PATCH', body: { status: s.value } }); toast('Status updated'); });
   el.querySelectorAll('[data-del]').forEach(b => armed(b, async () => { await api('/orders/' + b.dataset.del, { method: 'DELETE' }); adminOrders(el); }, 'Confirm?'));

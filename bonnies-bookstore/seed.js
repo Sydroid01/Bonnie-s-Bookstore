@@ -1,5 +1,6 @@
 // npm run seed          -> make sure the database, collections and starter books exist
 // npm run seed -- --reset -> wipe the books collection and re-insert the starter catalogue
+require('./env');
 const { connect, col, close, URI, DB_NAME } = require('./db');
 (async () => {
   await connect();

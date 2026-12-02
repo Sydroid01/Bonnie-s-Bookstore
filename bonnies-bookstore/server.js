@@ -2,11 +2,13 @@
 //   npm install && npm start   ->  http://localhost:3000
 // Env: MONGODB_URI (default mongodb://127.0.0.1:27017), DB_NAME (default bonnies_bookstore), PORT,
 //      ADMIN_EMAIL / ADMIN_PASSWORD (default admin@bonnies.local / bonnie123 - change them!)
+require('./env');   // loads the optional .env file before anything reads process.env
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { connect, col, URI, DB_NAME, ABOUT_DEFAULT } = require('./db');
+const { sendResetEmail } = require('./mailer');
 
 const PORT = process.env.PORT || 3000;
 const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'admin@bonnies.local').toLowerCase();
@@ -14,6 +16,8 @@ const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'bonnie123';
 const PUBLIC = path.join(__dirname, 'public');
 const MIME = { '.html':'text/html; charset=utf-8', '.css':'text/css', '.js':'text/javascript', '.json':'application/json',
   '.png':'image/png', '.jpg':'image/jpeg', '.jpeg':'image/jpeg', '.webp':'image/webp', '.svg':'image/svg+xml', '.ico':'image/x-icon' };
+const RESET_MINUTES = 30;
+const SITE_URL = (process.env.SITE_URL || `http://localhost:${PORT}`).replace(/\/$/, '');   // used in reset emails
 const CATS = ['fiction', 'non-fiction', 'other'];
 const STATUSES = ['placed', 'shipped', 'delivered', 'cancelled'];
 const NOID = { projection: { _id: 0, createdAt: 0 } };   // never leak Mongo's _id through the API
@@ -29,6 +33,45 @@ const hash = (pw, salt) => crypto.scryptSync(pw, salt, 32).toString('hex');
 const passwordFields = pw => { const salt = crypto.randomBytes(16).toString('hex'); return { salt, hash: hash(pw, salt) }; };
 const validEmail = e => typeof e === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 const restock = order => Promise.all(order.items.map(i => col('books').updateOne({ id: i.id }, { $inc: { stock: i.qty } })));
+const sha = x => crypto.createHash('sha256').update(x).digest('hex');
+const hits = new Map();   // tiny in-memory rate limiter
+const allow = (key, max, windowMs) => {
+  const now = Date.now(), list = (hits.get(key) || []).filter(t => now - t < windowMs);
+  if (list.length >= max) { hits.set(key, list); return false; }
+  list.push(now); hits.set(key, list); return true;
+};
+// ---- wrong-password limit: 5 wrong tries lock that email for 15 minutes (counted in MongoDB, so restarts don't reset it) ----
+const MAX_FAILS = 5, LOCK_MS = 15 * 60e3;
+const lockMsg = sec => { const m = Math.max(1, Math.ceil(sec / 60)); return `Too many incorrect attempts. Please try again in ${m} minute${m === 1 ? '' : 's'}, or reset your password.`; };
+async function lockedFor(key) {
+  const d = await col('attempts').findOne({ key });
+  return d?.lockedUntil && new Date(d.lockedUntil) > new Date() ? Math.ceil((new Date(d.lockedUntil) - Date.now()) / 1000) : 0;
+}
+async function recordFail(key) {
+  const now = new Date(), d = await col('attempts').findOne({ key });
+  const fails = d && now - new Date(d.lastFail) < LOCK_MS ? d.fails + 1 : 1;
+  const set = { fails, lastFail: now, expireAt: new Date(now.getTime() + LOCK_MS) };
+  if (fails >= MAX_FAILS) { set.lockedUntil = new Date(now.getTime() + LOCK_MS); }
+  await col('attempts').updateOne({ key }, { $set: set }, { upsert: true });
+  return { left: Math.max(0, MAX_FAILS - fails), locked: fails >= MAX_FAILS };
+}
+const clearFails = key => col('attempts').deleteOne({ key });
+// Returns true if the password was right. Otherwise it has already sent the error response.
+async function passwordGate(res, key, isCorrect, badMsg, badStatus) {
+  const wait = await lockedFor(key);
+  if (wait) { send(res, 429, { error: lockMsg(wait), retryAfter: wait }); return false; }
+  if (isCorrect) { await clearFails(key); return true; }
+  const r = await recordFail(key);
+  if (r.locked) send(res, 429, { error: lockMsg(LOCK_MS / 1000), retryAfter: LOCK_MS / 1000 });
+  else send(res, badStatus, { error: `${badMsg} ${r.left} attempt${r.left === 1 ? '' : 's'} left before a 15 minute lock.` });
+  return false;
+}
+// True only for a direct request from this same computer (never through a proxy) - used by SHOW_RESET_LINK test mode.
+const isLocalRequest = req => {
+  const ip = req.socket.remoteAddress || '';
+  return ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(ip) && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(String(req.headers.host || ''))
+    && !req.headers['x-forwarded-for'] && !req.headers.forwarded;
+};
 const slug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'book';
 const rid = () => crypto.randomBytes(4).toString('hex');
 const publicUser = (u, email) => ({ name: u.name, email: email || u.email, role: u.role || 'customer' });
@@ -176,9 +219,42 @@ async function api(req, res, url) {
   }
   if (route === 'POST /api/login') {
     const { email, password } = await readBody(req);
-    const key = String(email || '').toLowerCase(), u = await col('users').findOne({ email: key });
-    if (!u || hash(String(password || ''), u.salt) !== u.hash) return send(res, 401, { error: 'Email or password is incorrect.' });
+    if (!allow('login:' + (req.socket.remoteAddress || 'ip'), 40, LOCK_MS)) return send(res, 429, { error: 'Too many login attempts from this device. Please wait a few minutes.', retryAfter: 300 });
+    const key = String(email || '').trim().toLowerCase(), u = await col('users').findOne({ email: key });
+    // unknown emails are counted exactly like real ones, so the response never reveals which accounts exist
+    const ok = !!u && hash(String(password || ''), u.salt) === u.hash;
+    if (!await passwordGate(res, 'login:' + key, ok, 'Email or password is incorrect.', 401)) return;
     return send(res, 200, { token: await newSession(key), ...publicUser(u) });
+  }
+  // ----- forgot / reset password (customers and admin use the same flow) -----
+  if (route === 'POST /api/forgot-password') {
+    const key = String((await readBody(req)).email || '').trim().toLowerCase();
+    if (!validEmail(key)) return send(res, 400, { error: 'Please enter a valid email address.' });
+    const ip = req.socket.remoteAddress || 'ip';
+    if (!allow('fp:' + key, 5, 3600e3) || !allow('fpip:' + ip, 20, 3600e3)) return send(res, 429, { error: 'Too many reset requests. Please try again later.' });
+    let token = null;
+    if (await col('users').findOne({ email: key })) {
+      token = crypto.randomBytes(32).toString('hex');
+      await col('resets').deleteMany({ email: key });   // only the newest link works
+      await col('resets').insertOne({ tokenHash: sha(token), email: key, expiresAt: new Date(Date.now() + RESET_MINUTES * 60e3), createdAt: new Date() });
+      sendResetEmail(key, `${SITE_URL}/reset-password.html?token=${token}`, RESET_MINUTES).catch(e => console.error('Could not send reset email:', e.message));
+    }
+    // Test mode (SHOW_RESET_LINK=true, same computer only): hand the token to the page so it can open the reset form directly.
+    const show = process.env.SHOW_RESET_LINK === 'true' && token && isLocalRequest(req);
+    return send(res, 200, show ? { ok: true, demoToken: token } : { ok: true });   // otherwise the same answer whether or not the account exists
+  }
+  if (route === 'POST /api/reset-password') {
+    const { token, password } = await readBody(req);
+    if (typeof password !== 'string' || password.length < 6) return send(res, 400, { error: 'Password must be at least 6 characters.' });
+    const bad = () => send(res, 400, { error: 'This reset link is invalid or has expired. Please request a new one.' });
+    const doc = typeof token === 'string' && /^[a-f0-9]{64}$/.test(token) ? await col('resets').findOne({ tokenHash: sha(token) }) : null;
+    if (!doc || new Date(doc.expiresAt) < new Date()) return bad();
+    if (!await col('users').findOne({ email: doc.email })) return bad();
+    await col('users').updateOne({ email: doc.email }, { $set: passwordFields(password) });
+    await col('resets').deleteMany({ email: doc.email });     // link can't be reused
+    await col('sessions').deleteMany({ email: doc.email });   // log the account out everywhere
+    await clearFails('login:' + doc.email); await clearFails('me:' + doc.email);   // a reset also lifts any wrong-password lock
+    return send(res, 200, { ok: true });
   }
   if (route === 'POST /api/logout') { await col('sessions').deleteOne({ token: (req.headers.authorization || '').replace('Bearer ', '') }); return send(res, 200, { ok: true }); }
   if (route === 'GET /api/me') return sess ? send(res, 200, publicUser(sess.user)) : send(res, 401, { error: 'Please log in.' });
@@ -189,7 +265,7 @@ async function api(req, res, url) {
     if (typeof name === 'string') set.name = name.trim().slice(0, 80);
     if (newPassword) {
       if (newPassword.length < 6) return send(res, 400, { error: 'New password must be at least 6 characters.' });
-      if (hash(String(currentPassword || ''), sess.user.salt) !== sess.user.hash) return send(res, 400, { error: 'Current password is incorrect.' });
+      if (!await passwordGate(res, 'me:' + sess.email, hash(String(currentPassword || ''), sess.user.salt) === sess.user.hash, 'Current password is incorrect.', 400)) return;
       Object.assign(set, passwordFields(newPassword));
     }
     if (Object.keys(set).length) await col('users').updateOne({ email: sess.email }, { $set: set });
@@ -199,7 +275,7 @@ async function api(req, res, url) {
     if (!sess) return send(res, 401, { error: 'Please log in.' });
     if (sess.user.role === 'admin') return send(res, 400, { error: 'The admin account cannot be deleted here.' });
     const { password } = await readBody(req);
-    if (hash(String(password || ''), sess.user.salt) !== sess.user.hash) return send(res, 400, { error: 'Password is incorrect.' });
+    if (!await passwordGate(res, 'me:' + sess.email, hash(String(password || ''), sess.user.salt) === sess.user.hash, 'Password is incorrect.', 400)) return;
     await col('users').deleteOne({ email: sess.email });
     await col('carts').deleteOne({ owner: who }); await col('wishlists').deleteOne({ owner: who });
     await col('sessions').deleteMany({ email: sess.email });
@@ -321,6 +397,7 @@ function serveStatic(req, res, url) {
 }
 
 (async () => {
+  if (process.env.SHOW_RESET_LINK === 'true') console.warn('WARNING: SHOW_RESET_LINK is on - reset links are shown on the page for requests from this computer. Never use this on a public website.');
   await connect();
   await seedAdmin();
   http.createServer(async (req, res) => {

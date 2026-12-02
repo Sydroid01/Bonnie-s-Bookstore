@@ -37,6 +37,10 @@ async function connect() {
   await col('orders').createIndex({ id: 1 }, { unique: true });
   await col('orders').createIndex({ owner: 1 });
   await col('pages').createIndex({ key: 1 }, { unique: true });
+  await col('attempts').createIndex({ key: 1 }, { unique: true });   // wrong-password counters
+  await col('attempts').createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 });
+  await col('resets').createIndex({ tokenHash: 1 }, { unique: true });
+  await col('resets').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }); // expired reset links are removed automatically
 
   // Seed the starter catalogue the first time (only when the books collection is empty).
   if (await col('books').countDocuments() === 0) {
