@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>About Bonnie – Bonnie’s Bookstore</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body class="about" data-page="about">
+<header id="site-header"></header>
+<main><div class="wrap about-grid">
+  <div>
+    <h1 id="ab-title">About Bonnie</h1>
+    <p class="sub" id="ab-sub">The reader behind the shelves.</p>
+    <div id="ab-body">
+    <p>Book reader since childhood, reading books has impacted throughout my life. Ever since college, I’ve been collecting books. Saving money, just to buy a book I’m interested in.</p>
+    <p>After graduating, I started a bookstore to share the books that helped me grow.</p>
+    </div>
+    <h2>Contact me</h2>
+    <form id="contact" novalidate>
+      <div class="two">
+        <div class="field"><label for="fn">First name</label><input id="fn" placeholder="Jane" autocomplete="given-name" required></div>
+        <div class="field"><label for="ln">Last name</label><input id="ln" placeholder="Smitherton" autocomplete="family-name"></div>
+      </div>
+      <div class="field"><label for="em">Email address</label><input id="em" type="email" placeholder="email@janesfakedomain.net" autocomplete="email" required></div>
+      <div class="field"><label for="msg">Your message</label><textarea id="msg" placeholder="Enter your question or message" required></textarea></div>
+      <button class="btn block" type="submit">Submit</button>
+      <p class="status" id="c-status" role="status"></p>
+    </form>
+  </div>
+  <div class="photo bonnie" id="ab-photo" role="img" aria-label="Illustration of Bonnie smiling"></div>
+</div></main>
+<footer><div class="wrap">© Bonnie’s Bookstore</div></footer>
+<script src="/js/app.js"></script>
+</body></html>
